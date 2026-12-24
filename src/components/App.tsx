@@ -11,11 +11,15 @@ import { syntheticHr } from "@/lib/demo-hr";
 import type { HrSample } from "@/lib/profile";
 import { Splash } from "./Splash";
 import { MetricIcon } from "./MetricIcon";
+import { BailOut } from "./BailOut";
 import { ResumeSheet, type ResumeOffer } from "./ResumeSheet";
 import { clearLocal, newer, parseSession, readLocal, resumableWorkout, writeLocal, type RideSession } from "@/lib/ride-session";
 import type { RideClock } from "./Ride";
 
 const TOKEN_KEY = "pct.token";
+/** Set when the stored token is the guest word: this device only ever sees the demo. */
+export const GUEST_KEY = "pct.guest";
+const DEMO_URL = "/?demo=1&fixture=review";
 
 interface ApiResult {
   date: string;
@@ -32,6 +36,7 @@ type Phase =
   | { name: "token"; message?: string }
   | { name: "error"; message: string }
   | { name: "confirm"; result: ApiResult; selected: Workout; offer?: ResumeOffer }
+  | { name: "bailout"; result: ApiResult; selected: Workout }
   | { name: "ride"; workout: Workout; resume?: RideClock & { hr: HrSample[] } }
   | { name: "done"; workout: Workout; elapsedSec: number; hr: HrSample[] };
 
@@ -79,13 +84,21 @@ function AppScreens() {
   // The ride in progress, saved on every clock change (and every 30 s) so a restart can resume it.
   // Always on this device; also on the server (not in demo), sent only when the clock changes.
   const saveSession = useCallback((w: Workout, st: RideClock & { hr: HrSample[]; clockChanged: boolean }) => {
-    const s: RideSession = { v: 1, date: w.date, title: w.title, startedAt: st.startedAt, pausedAt: st.pausedAt, hr: st.hr, savedAt: Date.now() };
+    const s: RideSession = { v: 1, date: w.date, title: w.title, ...(w.bailOut && { workout: w }), startedAt: st.startedAt, pausedAt: st.pausedAt, hr: st.hr, savedAt: Date.now() };
     writeLocal(demo, s);
     if (!demo && st.clockChanged) void sendRide("PUT", s);
   }, [demo]);
   const clearSession = useCallback(() => {
     clearLocal(demo);
     if (!demo) void sendRide("DELETE");
+  }, [demo]);
+
+  /** Past rides for "Bail out". */
+  const loadLibrary = useCallback(async (): Promise<Workout[]> => {
+    const res = await fetch(`/api/library${demo ? "?demo=1" : ""}`, { headers: demo ? {} : { Authorization: `Bearer ${readToken()}` }, cache: "no-store" });
+    const body = (await res.json()) as { days?: Workout[]; error?: string; detail?: string };
+    if (!res.ok || !body.days) throw new Error(body.detail ?? body.error ?? `HTTP ${res.status}`);
+    return body.days;
   }, [demo]);
 
   // fresh: read the mailbox instead of the saved copy (the Reload button).
@@ -105,7 +118,13 @@ function AppScreens() {
       // Any unfinished ride: this device's copy, and the server's (in parallel with the workout).
       const saved = demo ? Promise.resolve(undefined) : fetchSavedRide(token);
       const res = await fetch(`/api/workout?${qs}`, { headers: demo ? {} : { Authorization: `Bearer ${token}` }, cache: "no-store" });
-      const body = (await res.json()) as ApiResult;
+      const body = (await res.json()) as ApiResult & { guest?: boolean };
+      // The guest word: remember it and open the demo (a full load, since ?demo is read once on load).
+      if (body.guest) {
+        try { localStorage.setItem(GUEST_KEY, "1"); } catch { /* private mode */ }
+        window.location.replace(DEMO_URL);
+        return;
+      }
       if (res.status === 401) {
         setPhase({ name: "token", message: "That token was rejected." });
         return;
@@ -165,7 +184,7 @@ function AppScreens() {
           }}
         >
           <h1>Access token</h1>
-          <p className="muted">{phase.message ?? "Paste the APP_TOKEN from the Vercel project. It is kept on this device only."}</p>
+          <p className="muted">{phase.message ?? "Enter your access token, or the guest word to try the app with sample workouts. It is kept on this device only."}</p>
           <input value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="token" />
           <button className="primary" type="submit" disabled={!tokenInput.trim()}>Continue</button>
         </form>
@@ -198,6 +217,7 @@ function AppScreens() {
         onSelect={(w) => setPhase({ name: "confirm", result: phase.result, selected: w })}
         onStart={() => setPhase({ name: "ride", workout: phase.selected })}
         onReload={refresh}
+        onBailOut={() => setPhase({ name: "bailout", result: phase.result, selected: phase.selected })}
         heartRate={heartRate}
       />
       {offer && (
@@ -208,6 +228,18 @@ function AppScreens() {
         />
       )}
       </>
+    );
+  }
+
+  if (phase.name === "bailout") {
+    const { result, selected } = phase;
+    return (
+      <BailOut
+        plan={result.days.find((d) => d.date === selected.date) ?? selected}
+        load={loadLibrary}
+        onPick={(w) => { setPhase({ name: "confirm", result, selected: w }); window.scrollTo(0, 0); }}
+        onClose={() => setPhase({ name: "confirm", result, selected })}
+      />
     );
   }
 

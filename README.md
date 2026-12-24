@@ -69,6 +69,10 @@ Screenshots are from demo mode on an iPhone 17 Pro-sized screen (402×874).
 - **Only the numbers until you tap.** Time, watts, heart rate and cadence stay
   on screen; the first tap brings up the controls, the zone and set position,
   and what's next, and they all sink away after 3 s. No accidental pauses.
+- **Bail out.** Ill, tired or short of time? Swap the day's session for an
+  easy one: the plan with its hard parts brought down to Zone 2, Zone 2
+  intervals rebuilt from past sessions, past easy rides, or a plain steady
+  ride from your own zones.
 - **Pick up where you left off.** A ride saves its clock on the phone and on
   the server as it goes. Reopen the app mid-ride (a crash, a closed tab, a
   flat battery) and a "Resume ride?" sheet offers it back. The clock carries on
@@ -130,6 +134,7 @@ built for [Vercel](https://vercel.com).
    | `APP_TIMEZONE` | Your IANA time zone, so "today" is right (Vercel runs in UTC) |
    | `APP_TOKEN` | A long random string; the app asks for it once and stores it on the device |
    | `BLOB_READ_WRITE_TOKEN` | A private [Vercel Blob](https://vercel.com/docs/vercel-blob) store for `/admin` settings and the saved emails (added for you when you connect a store) |
+   | `GUEST_TOKEN` | Optional. A word that, typed on the token screen, opens the demo (sample workouts) instead of your own: for letting someone try the app. Unlocks nothing else |
    | `CRON_SECRET` | A long random string; Vercel Cron sends it to `/api/cron/refresh`. Without it the cron is refused; loads still work, reading the mailbox whenever the saved copy doesn't cover the day |
    | `FTP_WATTS` | Optional. Only needed if your coach writes targets as % of FTP |
    | `THR_BPM` | Optional. Turns "84-92% of THR" notes into a BPM range |
@@ -221,6 +226,7 @@ src/lib/workout/      parser: types, zones, duration, target, step, text, email-
 src/lib/mail/         IMAP source (imapflow + mailparser), env config, saved-email cache
 src/app/api/workout/  workout endpoint (token, or ?demo=1; cache first, fresh=1 for live)
 src/app/api/cron/     refresh: saves the newest emails (CRON_SECRET)
+src/app/api/library/  past rides for "Bail out" (token, or ?demo=1)
 src/app/api/ride/     the ride in progress, for resuming (token; GET/PUT/DELETE)
 src/app/api/settings/ zones and display settings (GET open, PUT needs the token)
 src/app/admin/        settings page

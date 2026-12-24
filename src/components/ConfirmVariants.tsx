@@ -5,6 +5,15 @@ import { cadenceLabel, clock, wattsLabel, zoneLabel } from "@/lib/timer";
 import { blockZone, type PowerZone } from "@/lib/profile";
 import { StartChart, type ChartStyle } from "./StartChart";
 
+/** Signed in with the guest word (see App): demo only. */
+function isGuest(): boolean {
+  try { return typeof window !== "undefined" && localStorage.getItem("pct.guest") === "1"; } catch { return false; }
+}
+/** Forget the guest word so the next load asks for a token again. */
+function leaveGuestMode(): void {
+  try { localStorage.removeItem("pct.token"); localStorage.removeItem("pct.guest"); } catch { /* private mode */ }
+}
+
 /** `?chart=scrub|scale` shows that chart style on every session, to try it out. The start screen only renders client-side, after the workout loads. */
 function forcedChart(): ChartStyle | undefined {
   if (typeof window === "undefined") return undefined;
@@ -29,6 +38,8 @@ interface Parts {
   heartRate: React.ReactNode;
   startButton: React.ReactNode;
   reloadButton: React.ReactNode;
+  /** "Bail out", or what replaced the plan and the way back. */
+  bailOut: React.ReactNode;
   /** Showing sample data: the Demo link becomes Exit demo. */
   demo?: boolean;
 }
@@ -105,6 +116,7 @@ export function ConfirmHero(p: Parts) {
           <Stats w={w} />
         </header>
         {p.dayTabs}
+        {p.bailOut}
         {p.issues}
         {w.isRestDay && <p className="cv__rest">Rest day. Nothing to ride.</p>}
         {!w.isRestDay && w.blocks.length > 0 && <StartChart workout={w} force={forcedChart()} />}
@@ -142,8 +154,13 @@ export function ConfirmHero(p: Parts) {
           </a>
           {/* Demo runs on the redacted sample sessions, no mailbox or token. Plain links on purpose:
               App reads ?demo once on load, so switching needs a full page load, not a client route. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          {p.demo ? <a className="cv__link" href="/">Exit demo</a> : <a className="cv__link" href="/?demo=1&fixture=review">Demo</a>}
+          {/* eslint-disable @next/next/no-html-link-for-pages */}
+          {p.demo
+            ? isGuest()
+              ? <a className="cv__link" href="/" onClick={leaveGuestMode}>Leave guest mode</a>
+              : <a className="cv__link" href="/">Exit demo</a>
+            : <a className="cv__link" href="/?demo=1&fixture=review">Demo</a>}
+          {/* eslint-enable @next/next/no-html-link-for-pages */}
         </nav>
       </div>
       <div className="dock">

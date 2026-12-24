@@ -19,6 +19,8 @@ export interface RideSession {
   pausedAt: number | null;
   /** Heart-rate trace so far, so the profile line and end-of-ride card continue. */
   hr: HrSample[];
+  /** The ride itself when it isn't in the plan ("Bail out"), so it can still be found after a restart. */
+  workout?: Workout;
   /** When this copy was written (epoch ms). */
   savedAt: number;
 }
@@ -35,7 +37,7 @@ export function elapsedSec(s: Pick<RideSession, "startedAt" | "pausedAt">, now: 
 /** The workout this session belongs to, if it can still be resumed. */
 export function resumableWorkout(s: RideSession | undefined, days: Workout[], now: number): Workout | undefined {
   if (!s || now - s.savedAt > RESUME_WINDOW_MS) return undefined;
-  const w = days.find((d) => d.date === s.date && d.title === s.title && d.blocks.length > 0);
+  const w = s.workout ?? days.find((d) => d.date === s.date && d.title === s.title && d.blocks.length > 0);
   if (!w) return undefined;
   const t = elapsedSec(s, now);
   return t >= MIN_RESUME_SEC && t < w.totalSec ? w : undefined;
@@ -66,11 +68,20 @@ export function parseSession(input: unknown): RideSession | undefined {
     if (!h || !num(h.t) || !(h.bpm === null || num(h.bpm))) return undefined;
     samples.push({ t: h.t as number, bpm: h.bpm as number | null });
   }
+  if (r.workout !== undefined && !isWorkout(r.workout)) return undefined;
   return {
-    v: 1, date: r.date, title: r.title,
+    v: 1, date: r.date, title: r.title, ...(r.workout !== undefined && { workout: r.workout as Workout }),
     startedAt: r.startedAt as number, pausedAt: r.pausedAt as number | null,
     hr: samples, savedAt: r.savedAt as number,
   };
+}
+
+/** Enough of a check that the ride screen can run it. */
+function isWorkout(input: unknown): input is Workout {
+  const w = input as Workout | null;
+  return !!w && typeof w === "object" && typeof w.title === "string" && w.totalSec > 0 && Array.isArray(w.warnings) && Array.isArray(w.unparsed)
+    && Array.isArray(w.blocks) && w.blocks.length > 0 && w.blocks.length < 500
+    && w.blocks.every((b) => !!b && b.durationSec > 0 && typeof b.startSec === "number" && !!b.target && typeof b.target === "object");
 }
 
 /* ---- device copy ------------------------------------------------------- */

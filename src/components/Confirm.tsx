@@ -13,6 +13,8 @@ interface Props {
   onSelect: (w: Workout) => void;
   onStart: () => void;
   onReload: () => void;
+  /** Open "Bail out" for the selected day. */
+  onBailOut: () => void;
   heartRate: HeartRateState;
 }
 
@@ -22,15 +24,16 @@ function niceDate(iso: string): string {
 }
 
 /** One screen, read once, then Start. Everything the parser was unsure about is shown here. */
-export function Confirm({ result, selected, onSelect, onStart, onReload, heartRate }: Props) {
+export function Confirm({ result, selected, onSelect, onStart, onReload, onBailOut, heartRate }: Props) {
   const { zones } = useSettings();
   const days = Array.from(new Map(result.days.map((d) => [d.date, d])).values()).sort((a, b) => a.date.localeCompare(b.date));
   const w = selected;
+  const planned = days.find((d) => d.date === w.date);
   const issues = [...w.warnings, ...w.unparsed.map((u) => `Not understood: ${u}`), ...result.warnings];
 
   const parts = {
       w, zones,
-      dateLine: `${niceDate(w.date)}${w.date === result.date ? " · today" : ""}${result.demo ? " · demo data" : ""}`,
+      dateLine: `${niceDate(w.date)}${w.date === result.date ? " · today" : ""}${w.bailOut ? " · bail out" : ""}${result.demo ? " · demo data" : ""}`,
       dayTabs: days.length > 1 ? (
         <div className="days" role="tablist" aria-label="Days">
           {days.map((d) => (
@@ -40,6 +43,17 @@ export function Confirm({ result, selected, onSelect, onStart, onReload, heartRa
           ))}
         </div>
       ) : null,
+      bailOut: (
+        <div className="bail-row">
+          {w.bailOut ? (
+            <>
+              <p className="muted small">{w.bailOut}</p>
+              <button onClick={onBailOut}>Pick another</button>
+              {planned && <button onClick={() => onSelect(planned)}>Back to the plan</button>}
+            </>
+          ) : <button onClick={onBailOut}>Bail out</button>}
+        </div>
+      ),
       issues: issues.length ? <div className="notice" role="alert">Check before you start:<ul>{issues.map((m, i) => <li key={i}>{m}</li>)}</ul></div> : null,
       heartRate: <HeartRateRow hr={heartRate} />,
       // Nothing to ride on a rest day or a gym-only day.

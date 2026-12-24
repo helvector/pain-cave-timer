@@ -9,7 +9,7 @@ on it.
 
 ## Who rides it, on what
 
-- One rider, iPhone 17 Pro in **portrait, 402×874**, in the **Bluefy** browser
+- One rider, iPhone 17 Pro Max in **portrait, 440×956**, in the **Bluefy** browser
   (Web Bluetooth) with a Whoop broadcasting heart rate. Design and verify at
   that size. It's an iPhone app: no TV or landscape layout to support.
 - Readouts are read mid-effort: big, high-contrast, one line where possible, no
@@ -45,6 +45,20 @@ Run lint, typecheck and tests before every deploy. The dev server rewrites
   `fresh=1` (Reload) always reads it. `src/app/api/cron/refresh` (bearer
   `CRON_SECRET`, `vercel.json` crons) fills it. `src/app/api/settings` (GET
   open, PUT needs `APP_TOKEN`; Blob store).
+- Guest mode: `GUEST_TOKEN` (Vercel env var, never in the repo) is a second
+  word for the token screen. `/api/workout` answers it with `{ guest: true }`
+  (checked before `APP_TOKEN`, case-insensitive); the app stores `pct.guest`
+  and opens the demo, and the start screen offers "Leave guest mode". It
+  unlocks nothing else: settings and ride saves check `APP_TOKEN` only.
+  `?demo=1` links stay public.
+- Bail out: `src/lib/bail-out.ts` (pure rules: `isEasy` = every block's middle
+  watts at or below the Endurance zone; `easeToZone2` rebuilds harder sessions;
+  `trimToHour` cuts slightly longer ones to 60 min),
+  `BailOut` screen, `/api/library` (bearer `APP_TOKEN`; past rides parsed from
+  up to 250 emails on first use, then kept in Blob `library/<VERCEL_ENV>.json` and
+  topped up by the cron; raise `VERSION` in `lib/workout/library.ts` to refill
+  after a parser change). A picked ride carries `Workout.bailOut` and is saved
+  whole in the ride session, since it isn't in the plan.
 - Resume: `src/lib/ride-session.ts` (session shape, rules, device copy in
   localStorage `pct.ride` / `pct.ride.demo`), `src/app/api/ride` (server copy,
   Blob `ride/<VERCEL_ENV>.json`, bearer `APP_TOKEN`), `ResumeSheet`. Ride
@@ -126,7 +140,7 @@ the splash), `chart=scrub|scale` (force a start-chart style).
 
 ## Verifying UI
 
-- Check at 402×874: no horizontal overflow (`scrollWidth > innerWidth`), no
+- Check at 440×956 (and 402×874 for smaller phones): no horizontal overflow (`scrollWidth > innerWidth`), no
   clipped text in rows (`scrollWidth > clientWidth`), last row clears the
   pinned dock. Check every day of `fixture=review`, not just one.
 - The hidden preview pane pauses `requestAnimationFrame`, and Motion/Blur

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createImapSource, mailConfigFromEnv } from "@/lib/mail";
-import { blobCacheStore, refreshCache } from "@/lib/mail/cache";
+import { blobCacheStore, CACHE_LIMIT, cachedSource, refreshCache } from "@/lib/mail/cache";
+import { blobLibraryStore, mergeLibrary, ridesFrom } from "@/lib/workout/library";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,15 @@ export async function GET(req: NextRequest) {
   const started = Date.now();
   try {
     const cache = await refreshCache(createImapSource(mailConfigFromEnv()), store);
+    // Keep the "Bail out" library current. An empty one is filled by its own route on first use.
+    const library = blobLibraryStore();
+    const saved = await library?.read().catch(() => undefined);
+    if (library && saved) {
+      const messages = await cachedSource(cache).latest(CACHE_LIMIT);
+      const ftp = process.env.FTP_WATTS ? Number(process.env.FTP_WATTS) : undefined;
+      const thr = process.env.THR_BPM ? Number(process.env.THR_BPM) : undefined;
+      await library.write(mergeLibrary(saved, ridesFrom(messages, { ftp, thr }))).catch((err) => console.error("library update failed", err));
+    }
     return NextResponse.json({ fetchedAt: cache.fetchedAt, emails: cache.messages.length, newest: cache.messages[0]?.receivedAt, durationMs: Date.now() - started });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

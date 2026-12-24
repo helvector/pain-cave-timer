@@ -55,7 +55,13 @@ export function isDemoFixture(name: string | null): name is DemoFixture {
   return name !== null && (name in FIXTURES || name === "review");
 }
 
-/** `iso` plus `n` days. */
+/** Past rides for "Bail out" in the demo: the ten review sessions, dated over the last few weeks. */
+export function demoLibrary(todayISO: string): Workout[] {
+  return REVIEW.flatMap((r, i) => {
+    const day = parseTrainingPeaksEmail(r.read(), { subject: r.subject }).days.find((d) => d.date === r.date);
+    return day ? [{ ...day, date: addDays(todayISO, -2 - i * 2) }] : [];
+  });
+}
 
 export function demoWorkouts(todayISO: string, opts: { ftp?: number; thr?: number; fixture?: DemoFixture } = {}): Workout[] {
   if (opts.fixture === "review") {

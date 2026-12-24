@@ -36,9 +36,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ date, workout: pickWorkout(days, date), days, warnings: [], demo: true });
   }
 
+  const provided = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+  // Guest word (GUEST_TOKEN): opens the demo only, so the app can send a visitor there. It unlocks
+  // nothing else; settings and ride saves check APP_TOKEN. Case-insensitive: phones capitalise.
+  if (isGuestToken(provided)) return NextResponse.json({ guest: true });
+
   const token = process.env.APP_TOKEN?.trim();
   if (!token) return NextResponse.json({ error: "APP_TOKEN is not configured" }, { status: 500 });
-  const provided = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (provided !== token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const started = Date.now();
@@ -63,4 +67,9 @@ export async function GET(req: NextRequest) {
     // Never echo credentials; the message from imapflow is safe but keep it short.
     return NextResponse.json({ error: "Mail fetch failed", detail: message.slice(0, 200) }, { status: 502 });
   }
+}
+
+function isGuestToken(provided: string | undefined): boolean {
+  const guest = process.env.GUEST_TOKEN?.trim().toLowerCase();
+  return !!guest && !!provided && provided.toLowerCase() === guest;
 }

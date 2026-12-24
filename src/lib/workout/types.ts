@@ -94,6 +94,8 @@ export interface Workout {
   unparsed: string[];
   /** Gym sessions on this day. A day with gym work and no blocks has no ride. */
   strength?: StrengthSession[];
+  /** Set when this ride replaces the plan ("Bail out"): where it came from, for the start screen. */
+  bailOut?: string;
 }
 
 /** One TrainingPeaks schedule email covers two days. */
