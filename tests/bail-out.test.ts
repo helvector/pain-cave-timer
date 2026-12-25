@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bailOutOptions, easeToZone2, isEasy, trimToHour } from "../src/lib/bail-out";
+import { bailOutOptions, cutTo, easeToZone2, isEasy } from "../src/lib/bail-out";
 import { POWER_ZONES } from "../src/lib/power-zones";
 import { parseSession, resumableWorkout } from "../src/lib/ride-session";
 import { demoLibrary, demoWorkouts } from "../src/lib/workout/demo";
@@ -36,17 +36,39 @@ describe("bail out", () => {
     for (const w of all) { expect(top(w)).toBeLessThanOrEqual(197); expect(w.date).toBe(TODAY); expect(w.bailOut).toBeTruthy(); }
   });
 
-  it("cuts a slightly long ride to 60 min without touching the efforts", () => {
-    const four = easeToZone2(history.find((w) => w.title.includes("4x8"))!, POWER_ZONES)!;
-    const cut = trimToHour(four)!;
-    expect(four.totalSec).toBe(4200);
+  const efforts = (w: { blocks: { title: string; durationSec: number }[] }) => w.blocks.filter((b) => b.title === "Zone 2").map((b) => b.durationSec / 60);
+  const runsOn = (w: { totalSec: number; blocks: { startSec: number; durationSec: number }[] }) => {
+    let t = 0;
+    for (const b of w.blocks) { expect(b.startSec).toBe(t); t += b.durationSec; }
+    expect(t).toBe(w.totalSec);
+  };
+
+  it("cuts to 60 min by shortening the easy ends, keeping every set", () => {
+    const cut = cutTo(easeToZone2(history.find((w) => w.title.includes("4x8"))!, POWER_ZONES)!, 60)!;
+    expect(cut.title).toBe("Zone 2 4×8 min");
     expect(cut.totalSec).toBe(3600);
-    const efforts = (w: typeof cut) => w.blocks.filter((b) => b.title === "Zone 2").map((b) => b.durationSec);
-    expect(efforts(cut)).toEqual(efforts(four));
+    expect(efforts(cut)).toEqual([8, 8, 8, 8]);
     expect(cut.blocks[0].durationSec).toBeGreaterThanOrEqual(300);
-    expect(cut.blocks.at(-1)!.startSec + cut.blocks.at(-1)!.durationSec).toBe(3600);
-    // 90 min of over-unders can't lose half an hour from its ends.
-    expect(trimToHour(easeToZone2(plan, POWER_ZONES)!)).toBeUndefined();
+    runsOn(cut);
+  });
+
+  it("cuts to 45 min by dropping sets when the ends aren't enough", () => {
+    const cut = cutTo(easeToZone2(history.find((w) => w.title.includes("4x8"))!, POWER_ZONES)!, 45)!;
+    expect(cut.title).toBe("Zone 2 3×8 min");
+    expect(efforts(cut)).toEqual([8, 8, 8]);
+    expect(cut.blocks.filter((b) => b.title === "Zone 2").map((b) => b.set)).toEqual([1, 2, 3].map((index) => ({ index, count: 3 })));
+    expect(cut.blocks.at(-1)!.durationSec).toBeGreaterThanOrEqual(300);
+    expect(cut.bailOut).toContain("1 fewer set");
+    runsOn(cut);
+    // Two 16 min efforts with 8 min between can't fit in 45 with a warm-up and cool-down.
+    expect(cutTo(easeToZone2(plan, POWER_ZONES)!, 45)).toBeUndefined();
+  });
+
+  it("offers several 45 min interval rides, each once", () => {
+    const o = bailOutOptions(plan, history, POWER_ZONES);
+    const at45 = o.eased.filter((w) => w.totalSec === 2700).map((w) => w.title);
+    expect(at45.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(at45).size).toBe(at45.length);
   });
 
   it("leaves an easy ride alone, and has no eased plan on a rest day", () => {
@@ -55,7 +77,7 @@ describe("bail out", () => {
     const rest = { ...plan, isRestDay: true, blocks: [], totalSec: 0 };
     const o = bailOutOptions(rest, [], POWER_ZONES);
     expect(o.planned).toBeUndefined();
-    expect(o.steady.length).toBe(4);
+    expect(o.steady.length).toBe(5);
   });
 
   it("can be resumed after a restart though it isn't in the plan", () => {

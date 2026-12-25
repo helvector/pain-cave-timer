@@ -88,29 +88,47 @@ export function easeToZone2(w: Workout, zones: PowerZone[]): Workout | undefined
   };
 }
 
-const HOUR = 3600;
+/** Lengths every rebuilt interval ride is also offered at, where it fits. */
+const CUTS_MIN = [60, 45];
 /** A trimmed warm-up or cool-down keeps at least this much. */
 const MIN_EASE_IN_SEC = 300;
 
 /**
- * An eased interval ride a little over an hour, cut to exactly 60 min by
- * shortening the cool-down, then the warm-up. The efforts are never touched;
- * undefined when that isn't enough.
+ * An eased interval ride cut to exactly `min` minutes: shorter cool-down, then
+ * shorter warm-up, and only if that isn't enough, fewer sets (never under two).
+ * Efforts and the recoveries between them keep their length. Undefined when it
+ * can't land on the time, or the ride is already that short.
  */
-export function trimToHour(w: Workout): Workout | undefined {
-  let over = w.totalSec - HOUR;
-  if (over <= 0) return undefined;
-  const blocks = w.blocks.map((b) => ({ ...b }));
-  for (const b of [blocks[blocks.length - 1], blocks[0]]) {
-    if (b.title === "Zone 2") continue;
-    const cut = Math.min(over, Math.max(0, b.durationSec - MIN_EASE_IN_SEC));
-    b.durationSec -= cut;
-    over -= cut;
+export function cutTo(w: Workout, min: number): Workout | undefined {
+  const target = min * 60;
+  const isEffort = (b: Block) => b.title === "Zone 2";
+  const efforts = w.blocks.flatMap((b, i) => (isEffort(b) ? [i] : []));
+  if (w.totalSec <= target || efforts.length < 2) return undefined;
+  const [first, last] = [efforts[0], efforts[efforts.length - 1]];
+  const tail = w.blocks.slice(last + 1);
+
+  for (let sets = efforts.length; sets >= 2; sets--) {
+    const lead = w.blocks.slice(0, first).map((b) => ({ ...b }));
+    const middle = w.blocks.slice(first, efforts[sets - 1] + 1);
+    // Everything after the last effort is easy riding: one cool-down.
+    const end = tail.length ? [{ ...tail[tail.length - 1], durationSec: tail.reduce((s, b) => s + b.durationSec, 0) }] : [];
+    let over = [...lead, ...middle, ...end].reduce((s, b) => s + b.durationSec, 0) - target;
+    if (over < 0) return undefined;
+    for (const b of [...end, ...lead.slice(0, 1)]) {
+      const cut = Math.min(over, Math.max(0, b.durationSec - MIN_EASE_IN_SEC));
+      b.durationSec -= cut;
+      over -= cut;
+    }
+    if (over > 0) continue;
+    const blocks = rebuild([...lead, ...middle, ...end]);
+    const dropped = efforts.length - sets;
+    return {
+      ...w, blocks, totalSec: target,
+      title: w.title.replace(/^Zone 2 \d+×/, `Zone 2 ${sets}×`),
+      bailOut: `${w.bailOut}, cut to ${min} min${dropped ? ` (${dropped} fewer ${dropped > 1 ? "sets" : "set"})` : ""}`,
+    };
   }
-  if (over > 0) return undefined;
-  let t = 0;
-  for (const b of blocks) { b.startSec = t; t += b.durationSec; }
-  return { ...w, blocks, totalSec: t, bailOut: `${w.bailOut}, shorter warm-up and cool-down` };
+  return undefined;
 }
 
 /** One steady block at Zone 2 (or a recovery spin), from the current zones. */
@@ -155,10 +173,12 @@ export function bailOutOptions(plan: Workout, history: Workout[], zones: PowerZo
   const past = unique(history.filter((w) => isEasy(w, zones)), shape)
     .map((w) => ({ ...w, warnings: [], strength: undefined, bailOut: `As planned ${niceDate(w.date)}` }));
   const rebuilt = history.map((w) => easeToZone2(w, zones)).filter((w): w is Workout => !!w);
-  // Real 60-minute sessions come first, so a trimmed copy never stands in for one.
-  const eased = unique([...rebuilt, ...rebuilt.map(trimToHour).filter((w): w is Workout => !!w)], effortShape)
+  // Full sessions come first, so a cut copy never stands in for a real one of that length.
+  const intervals = [...(planned ? [planned] : []), ...rebuilt].filter((w) => w.title.startsWith("Zone 2 "));
+  const cuts = CUTS_MIN.flatMap((min) => intervals.map((w) => cutTo(w, min))).filter((w): w is Workout => !!w);
+  const eased = unique([...rebuilt, ...cuts], effortShape)
     .filter((w) => !planned || effortShape(w) !== effortShape(planned));
-  const steady = [steadyRide(30, "recovery", zones), steadyRide(30, "zone2", zones), steadyRide(45, "zone2", zones), steadyRide(60, "zone2", zones)];
+  const steady = [steadyRide(30, "recovery", zones), steadyRide(45, "recovery", zones), steadyRide(30, "zone2", zones), steadyRide(45, "zone2", zones), steadyRide(60, "zone2", zones)];
   return {
     planned: planned && onDay({ ...planned, bailOut: "The plan, with the hard parts at Zone 2" }),
     eased: eased.map(onDay).sort(byLength),

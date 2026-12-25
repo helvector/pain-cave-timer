@@ -53,7 +53,7 @@ Run lint, typecheck and tests before every deploy. The dev server rewrites
   `?demo=1` links stay public.
 - Bail out: `src/lib/bail-out.ts` (pure rules: `isEasy` = every block's middle
   watts at or below the Endurance zone; `easeToZone2` rebuilds harder sessions;
-  `trimToHour` cuts slightly longer ones to 60 min),
+  `cutTo` makes exact 60 and 45 min versions),
   `BailOut` screen, `/api/library` (bearer `APP_TOKEN`; past rides parsed from
   up to 250 emails on first use, then kept in Blob `library/<VERCEL_ENV>.json` and
   topped up by the cron; raise `VERSION` in `lib/workout/library.ts` to refill
